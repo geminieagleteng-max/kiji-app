@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Paper sheet with folded top-right corner -->
+    <path
+        android:pathData="M34,29 H58 L68,39 V75 Q68,79 64,79 H34 Q30,79 30,75 V33 Q30,29 34,29 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#7F0019"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M58,29 V36 Q58,39 61,39 H68"
+        android:strokeWidth="2.4"
+        android:strokeColor="#7F0019"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Minimalist written lines on paper -->
+    <path
+        android:pathData="M38,47 H56 M38,56 H50 M38,65 H47"
+        android:strokeWidth="2.6"
+        android:strokeColor="#7F0019"
+        android:strokeLineCap="round" />
+
+    <!-- Minimalist pen resting & writing on paper -->
+    <path
+        android:pathData="M72,38 A4.24,4.24 0 0,1 78,44 L61,61 L51,65 L55,55 Z"
+        android:fillColor="#F7F6F2"
+        android:strokeWidth="2.6"
+        android:strokeColor="#7F0019"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M55,55 L61,61"
+        android:strokeWidth="2.2"
+        android:strokeColor="#7F0019"
+        android:strokeLineCap="round" />
+</vector>
