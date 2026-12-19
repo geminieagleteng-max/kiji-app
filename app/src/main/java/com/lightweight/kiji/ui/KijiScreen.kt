@@ -19,11 +19,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -34,8 +32,10 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -67,18 +67,16 @@ import com.lightweight.kiji.model.KijiCategory
 import com.lightweight.kiji.model.KijiDateUtils
 import com.lightweight.kiji.model.NoteCheckItem
 import com.lightweight.kiji.ui.components.SeriesAlertDialog
+import com.lightweight.kiji.ui.components.SeriesCollapsibleCard
 import com.lightweight.kiji.ui.components.SeriesEmptyState
 import com.lightweight.kiji.ui.components.SeriesFilterChipRow
 import com.lightweight.kiji.ui.components.SeriesFullScreenDetailDialog
 import com.lightweight.kiji.ui.components.SeriesHeader
-import com.lightweight.kiji.ui.components.SeriesHeaderPill
 import com.lightweight.kiji.ui.components.SeriesListCard
-import com.lightweight.kiji.ui.components.SeriesOutlinedButton
 import com.lightweight.kiji.ui.components.SeriesPrimaryButton
 import com.lightweight.kiji.ui.components.SeriesSearchField
 import com.lightweight.kiji.ui.components.SeriesSectionCard
 import com.lightweight.kiji.ui.components.SeriesSplashOverlay
-import com.lightweight.kiji.ui.components.SeriesStatusBadge
 import com.lightweight.kiji.ui.components.SeriesStatusBanner
 import com.lightweight.kiji.ui.components.SeriesTabSwitcher
 import com.lightweight.kiji.ui.components.SeriesTag
@@ -94,12 +92,32 @@ fun KijiScreen(viewModel: KijiViewModel) {
 
     var showSplash by remember { mutableStateOf(true) }
     var detailNoteId by remember { mutableStateOf<String?>(null) }
+    var showSearchDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
 
     val detailNote = detailNoteId?.let { id -> state.notes.firstOrNull { it.id == id } }
 
     Scaffold(
-        containerColor = colors.paperBg
+        containerColor = colors.paperBg,
+        floatingActionButton = {
+            if (state.activeTab == 0) {
+                Box(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .size(52.dp)
+                        .background(colors.accent, SeriesShapes.HeaderStamp)
+                        .clickable { viewModel.startNewNoteForDate(state.selectedDateKey) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = "新增記事",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -109,29 +127,39 @@ fun KijiScreen(viewModel: KijiViewModel) {
                 .padding(innerPadding)
                 .padding(horizontal = SeriesDimens.ScreenHorizontalPadding)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             SeriesHeader(
                 trailing = {
-                    SeriesHeaderPill(
-                        label = "主題色",
-                        icon = Icons.Outlined.Palette,
-                        active = false,
-                        onClick = { showThemeDialog = true }
-                    )
-                    SeriesStatusBadge(
-                        text = if (state.pendingTaskCount > 0) "待辦 ${state.pendingTaskCount}" else "已清空",
-                        highlighted = state.pendingTaskCount > 0
-                    )
+                    IconButton(
+                        onClick = { showSearchDialog = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "搜尋全部記事",
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showThemeDialog = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Palette,
+                            contentDescription = "切換主題色",
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             SeriesTabSwitcher(
                 tabs = listOf(
-                    if (state.pendingTaskCount > 0) "清單 (${state.pendingTaskCount})" else "清單",
                     "日曆",
-                    "記事 (${state.notes.size})",
-                    if (state.editingNoteId != null) "編輯" else "寫記事"
+                    if (state.pendingTaskCount > 0) "待辦 (${state.pendingTaskCount})" else "待辦"
                 ),
                 selectedIndex = state.activeTab,
                 onSelect = viewModel::selectTab
@@ -145,10 +173,17 @@ fun KijiScreen(viewModel: KijiViewModel) {
             Spacer(modifier = Modifier.height(12.dp))
 
             when (state.activeTab) {
-                0 -> ChecklistTab(
+                0 -> CalendarTab(
+                    state = state,
+                    onPrevMonth = viewModel::prevCalendarMonth,
+                    onNextMonth = viewModel::nextCalendarMonth,
+                    onJumpToday = viewModel::jumpToToday,
+                    onSelectDate = viewModel::selectCalendarDate,
+                    onOpenDetail = { detailNoteId = it.id }
+                )
+                else -> ChecklistTab(
                     state = state,
                     onQuickTextChange = viewModel::updateQuickTaskText,
-                    onQuickCategoryChange = viewModel::updateQuickTaskCategory,
                     onAddQuickTask = viewModel::addQuickTask,
                     onCategoryFilterChange = viewModel::setTaskCategoryFilter,
                     onToggleHideCompleted = viewModel::toggleHideCompletedTasks,
@@ -156,45 +191,40 @@ fun KijiScreen(viewModel: KijiViewModel) {
                     onDeleteTask = viewModel::deleteTask,
                     onClearCompleted = viewModel::clearCompletedTasks
                 )
-                1 -> CalendarTab(
-                    state = state,
-                    onPrevMonth = viewModel::prevCalendarMonth,
-                    onNextMonth = viewModel::nextCalendarMonth,
-                    onJumpToday = viewModel::jumpToToday,
-                    onSelectDate = viewModel::selectCalendarDate,
-                    onOpenDetail = { detailNoteId = it.id },
-                    onAddNoteForDate = { viewModel.startNewNoteForDate(state.selectedDateKey, returnTab = 1) }
-                )
-                2 -> NotesListTab(
-                    notes = state.filteredNotes,
-                    searchQuery = state.noteSearchQuery,
-                    categoryFilter = state.noteCategoryFilter,
-                    onSearchChange = viewModel::setNoteSearchQuery,
-                    onCategoryChange = viewModel::setNoteCategoryFilter,
-                    onOpenDetail = { detailNoteId = it.id },
-                    onGoWrite = {
-                        viewModel.startNewNoteForDate(KijiDateUtils.todayDateKey(), returnTab = 2)
-                    }
-                )
-                else -> NoteEditorTab(
-                    state = state,
-                    onTitleChange = viewModel::updateDraftTitle,
-                    onBodyChange = viewModel::updateDraftBody,
-                    onCategoryChange = viewModel::updateDraftCategory,
-                    onDateChange = viewModel::updateDraftDateKey,
-                    onTogglePinned = viewModel::toggleDraftPinned,
-                    onNewSubTextChange = viewModel::updateDraftNewSubText,
-                    onAddSubItem = viewModel::addDraftSubItem,
-                    onRemoveSubItem = viewModel::removeDraftSubItem,
-                    onCancelEdit = {
-                        val backTab = state.returnTabAfterEditor
-                        viewModel.clearDraft()
-                        viewModel.selectTab(backTab)
-                    },
-                    onSave = viewModel::saveDraftNote
-                )
             }
         }
+    }
+
+    if (showSearchDialog) {
+        AllNotesSearchDialog(
+            notes = state.filteredNotes,
+            totalCount = state.notes.size,
+            searchQuery = state.noteSearchQuery,
+            categoryFilter = state.noteCategoryFilter,
+            onSearchChange = viewModel::setNoteSearchQuery,
+            onCategoryChange = viewModel::setNoteCategoryFilter,
+            onOpenDetail = { note ->
+                showSearchDialog = false
+                detailNoteId = note.id
+            },
+            onDismiss = { showSearchDialog = false }
+        )
+    }
+
+    if (state.isEditorOpen) {
+        NoteEditorDialog(
+            state = state,
+            onTitleChange = viewModel::updateDraftTitle,
+            onBodyChange = viewModel::updateDraftBody,
+            onCategoryChange = viewModel::updateDraftCategory,
+            onDateChange = viewModel::updateDraftDateKey,
+            onTogglePinned = viewModel::toggleDraftPinned,
+            onNewSubTextChange = viewModel::updateDraftNewSubText,
+            onAddSubItem = viewModel::addDraftSubItem,
+            onRemoveSubItem = viewModel::removeDraftSubItem,
+            onSave = viewModel::saveDraftNote,
+            onDismiss = viewModel::closeEditor
+        )
     }
 
     detailNote?.let { note ->
@@ -224,7 +254,7 @@ fun KijiScreen(viewModel: KijiViewModel) {
             onDismiss = { showThemeDialog = false }
         ) {
             Text(
-                text = "選擇一款無印日式印章色作為《記日 KIJI》的主題色，設定會自動儲存在本機：",
+                text = "選擇一款無印日式印章色作為《記日 KIJI》的主題色：",
                 color = colors.inkSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
@@ -264,10 +294,278 @@ fun KijiScreen(viewModel: KijiViewModel) {
 }
 
 @Composable
+private fun CalendarTab(
+    state: KijiUiState,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onJumpToday: () -> Unit,
+    onSelectDate: (String) -> Unit,
+    onOpenDetail: (DailyNote) -> Unit
+) {
+    val colors = SeriesTheme.colors
+    val todayKey = remember { KijiDateUtils.todayDateKey() }
+    val dayNotes = state.notesForSelectedDate
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 84.dp)
+    ) {
+        item {
+            MujiMonthCalendarCard(
+                month = state.calendarMonth,
+                selectedDateKey = state.selectedDateKey,
+                todayDateKey = todayKey,
+                notesCountByDate = state.notesCountByDate,
+                onPrevMonth = onPrevMonth,
+                onNextMonth = onNextMonth,
+                onJumpToday = onJumpToday,
+                onSelectDate = onSelectDate
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = KijiDateUtils.formatDisplayDate(state.selectedDateKey),
+                    color = colors.inkPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (dayNotes.isEmpty()) "無記事" else "${dayNotes.size} 篇記事",
+                    color = colors.inkMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        if (dayNotes.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "這天還沒有記事，點右下角 ＋ 寫一篇",
+                        color = colors.inkMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        } else {
+            items(dayNotes, key = { it.id }) { note ->
+                val metaParts = buildList {
+                    if (note.isPinned) add("置頂")
+                    if (note.hasChecklist) add("清單 ${note.doneChecklistCount}/${note.checklist.size}")
+                    add(note.formattedTime())
+                }
+                val previewText = note.body.ifBlank {
+                    note.checklist.joinToString(" · ") { it.text }
+                }
+                SeriesListCard(
+                    title = note.title,
+                    tag = note.category.label,
+                    metaText = metaParts.joinToString(" · "),
+                    subtitle = previewText,
+                    highlightMeta = note.isPinned,
+                    onClick = { onOpenDetail(note) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MujiMonthCalendarCard(
+    month: CalendarMonth,
+    selectedDateKey: String,
+    todayDateKey: String,
+    notesCountByDate: Map<String, Int>,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onJumpToday: () -> Unit,
+    onSelectDate: (String) -> Unit
+) {
+    val colors = SeriesTheme.colors
+    val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
+    val offset = month.firstDayOfWeekOffset()
+    val daysInMonth = month.daysInMonth()
+    val totalCells = ((offset + daysInMonth + 6) / 7) * 7
+    val rowCount = totalCells / 7
+    val isCurrentMonthAndToday = month == CalendarMonth.current() && selectedDateKey == todayDateKey
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.cardBg, SeriesShapes.Card)
+            .border(SeriesDimens.HairlineWidth, colors.hairline, SeriesShapes.Card)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconButton(
+                onClick = onPrevMonth,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChevronLeft,
+                    contentDescription = "上個月",
+                    tint = colors.inkPrimary
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = month.label(),
+                    color = colors.inkPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.sp
+                )
+                if (!isCurrentMonthAndToday) {
+                    Box(
+                        modifier = Modifier
+                            .background(colors.accentSoft, SeriesShapes.MicroTag)
+                            .clickable { onJumpToday() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "今天",
+                            color = colors.accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onNextMonth,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = "下個月",
+                    tint = colors.inkPrimary
+                )
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            weekdays.forEachIndexed { idx, label ->
+                Text(
+                    text = label,
+                    color = if (idx == 0 || idx == 6) colors.accent.copy(alpha = 0.7f) else colors.inkMuted,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SeriesDimens.HairlineWidth)
+                .background(colors.hairline)
+        )
+
+        for (row in 0 until rowCount) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                for (col in 0 until 7) {
+                    val cellIndex = row * 7 + col
+                    val day = cellIndex - offset + 1
+                    if (day !in 1..daysInMonth) {
+                        Spacer(modifier = Modifier.weight(1f).height(40.dp))
+                    } else {
+                        val dateKey = KijiDateUtils.dateKeyOf(month.year, month.month, day)
+                        val isSelected = dateKey == selectedDateKey
+                        val isToday = dateKey == todayDateKey
+                        val noteCount = notesCountByDate[dateKey] ?: 0
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .background(
+                                    color = when {
+                                        isSelected -> colors.accent
+                                        isToday -> colors.accentSoft
+                                        else -> Color.Transparent
+                                    },
+                                    shape = SeriesShapes.Badge
+                                )
+                                .then(
+                                    if (isToday && !isSelected) {
+                                        Modifier.border(
+                                            SeriesDimens.HairlineWidth,
+                                            colors.accent.copy(alpha = 0.45f),
+                                            SeriesShapes.Badge
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { onSelectDate(dateKey) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = day.toString(),
+                                    color = when {
+                                        isSelected -> Color.White
+                                        isToday -> colors.accent
+                                        else -> colors.inkPrimary
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                if (noteCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp)
+                                            .background(
+                                                color = if (isSelected) Color.White else colors.accent,
+                                                shape = CircleShape
+                                            )
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChecklistTab(
     state: KijiUiState,
     onQuickTextChange: (String) -> Unit,
-    onQuickCategoryChange: (KijiCategory) -> Unit,
     onAddQuickTask: () -> Unit,
     onCategoryFilterChange: (KijiCategory?) -> Unit,
     onToggleHideCompleted: () -> Unit,
@@ -276,75 +574,69 @@ private fun ChecklistTab(
     onClearCompleted: () -> Unit
 ) {
     val colors = SeriesTheme.colors
+    val targetCategoryLabel = (state.taskCategoryFilter ?: KijiCategory.TODAY).label
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Quick add bar
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.cardBg, SeriesShapes.Card)
-                .border(SeriesDimens.HairlineWidth, colors.hairline, SeriesShapes.Card)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = state.quickTaskText,
-                    onValueChange = onQuickTextChange,
-                    placeholder = { Text("輸入日常待辦，按 + 立即加入…", fontSize = 13.sp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onAddQuickTask() }),
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(colors.accent, SeriesShapes.Button)
-                        .clickable { onAddQuickTask() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = "新增待辦",
-                        tint = Color.White
-                    )
-                }
-            }
-            SeriesFilterChipRow(
-                items = KijiCategory.entries,
-                selectedItem = state.quickTaskCategory,
-                labelOf = { it.label },
-                onSelect = { selected -> if (selected != null) onQuickCategoryChange(selected) },
-                allLabel = null
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Filter & actions row
+        // Single clean quick-add row
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
-                selected = state.hideCompletedTasks,
-                onClick = onToggleHideCompleted,
-                label = { Text("只看未完成", fontSize = 11.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = colors.accentSoft,
-                    selectedLabelColor = colors.accent
-                )
+            OutlinedTextField(
+                value = state.quickTaskText,
+                onValueChange = onQuickTextChange,
+                placeholder = { Text("新增「$targetCategoryLabel」待辦…", fontSize = 13.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onAddQuickTask() }),
+                modifier = Modifier.weight(1f)
             )
-            if (state.completedTaskCount > 0) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(colors.accent, SeriesShapes.Button)
+                    .clickable { onAddQuickTask() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "新增待辦",
+                    tint = Color.White
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Single unified category filter row
+        SeriesFilterChipRow(
+            items = KijiCategory.entries,
+            selectedItem = state.taskCategoryFilter,
+            labelOf = { it.label },
+            onSelect = onCategoryFilterChange,
+            allLabel = "全部"
+        )
+
+        if (state.completedTaskCount > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onToggleHideCompleted,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = if (state.hideCompletedTasks) "顯示已完成 (${state.completedTaskCount})" else "隱藏已完成",
+                        color = colors.inkMuted,
+                        fontSize = 11.sp
+                    )
+                }
                 TextButton(
                     onClick = onClearCompleted,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                 ) {
                     Text(
                         text = "清除已完成 (${state.completedTaskCount})",
@@ -353,22 +645,14 @@ private fun ChecklistTab(
                     )
                 }
             }
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
         }
-
-        SeriesFilterChipRow(
-            items = KijiCategory.entries,
-            selectedItem = state.taskCategoryFilter,
-            labelOf = { it.label },
-            onSelect = onCategoryFilterChange,
-            allLabel = "全部分類"
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
 
         if (state.filteredTasks.isEmpty()) {
             SeriesEmptyState(
-                title = if (state.tasks.isEmpty()) "還沒有待辦事項" else "這個分類目前都清空了",
-                subtitle = "在上方輸入框寫下今天要做的事吧",
+                title = if (state.tasks.isEmpty()) "還沒有待辦事項" else "這個分類都清空了",
+                subtitle = "在上方輸入框寫下今天要做的事",
                 icon = Icons.Outlined.CheckCircleOutline
             )
         } else {
@@ -461,348 +745,52 @@ private fun MujiCheckBox(checked: Boolean) {
 }
 
 @Composable
-private fun CalendarTab(
-    state: KijiUiState,
-    onPrevMonth: () -> Unit,
-    onNextMonth: () -> Unit,
-    onJumpToday: () -> Unit,
-    onSelectDate: (String) -> Unit,
-    onOpenDetail: (DailyNote) -> Unit,
-    onAddNoteForDate: () -> Unit
-) {
-    val colors = SeriesTheme.colors
-    val todayKey = remember { KijiDateUtils.todayDateKey() }
-    val dayNotes = state.notesForSelectedDate
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            MujiMonthCalendarCard(
-                month = state.calendarMonth,
-                selectedDateKey = state.selectedDateKey,
-                todayDateKey = todayKey,
-                notesCountByDate = state.notesCountByDate,
-                onPrevMonth = onPrevMonth,
-                onNextMonth = onNextMonth,
-                onJumpToday = onJumpToday,
-                onSelectDate = onSelectDate
-            )
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = KijiDateUtils.formatDisplayDate(state.selectedDateKey),
-                        color = colors.inkPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = if (dayNotes.isEmpty()) "尚無記事" else "共 ${dayNotes.size} 篇記事",
-                        color = colors.inkMuted,
-                        fontSize = 11.sp
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .background(colors.accent, SeriesShapes.CompactButton)
-                        .clickable { onAddNoteForDate() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "寫這天",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        if (dayNotes.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.cardBg, SeriesShapes.Card)
-                        .border(SeriesDimens.HairlineWidth, colors.hairline, SeriesShapes.Card)
-                        .padding(vertical = 26.dp, horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "這天還沒有記事",
-                        color = colors.inkPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "點右上角「寫這天」留下當日紀錄或待辦",
-                        color = colors.inkMuted,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        } else {
-            items(dayNotes, key = { it.id }) { note ->
-                val metaParts = buildList {
-                    if (note.isPinned) add("置頂")
-                    if (note.hasChecklist) add("清單 ${note.doneChecklistCount}/${note.checklist.size}")
-                    add(note.formattedTime())
-                }
-                val previewText = note.body.ifBlank {
-                    note.checklist.joinToString(" · ") { it.text }
-                }
-                SeriesListCard(
-                    title = note.title,
-                    tag = note.category.label,
-                    metaText = metaParts.joinToString(" · "),
-                    subtitle = previewText,
-                    highlightMeta = note.isPinned,
-                    onClick = { onOpenDetail(note) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MujiMonthCalendarCard(
-    month: CalendarMonth,
-    selectedDateKey: String,
-    todayDateKey: String,
-    notesCountByDate: Map<String, Int>,
-    onPrevMonth: () -> Unit,
-    onNextMonth: () -> Unit,
-    onJumpToday: () -> Unit,
-    onSelectDate: (String) -> Unit
-) {
-    val colors = SeriesTheme.colors
-    val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
-    val offset = month.firstDayOfWeekOffset()
-    val daysInMonth = month.daysInMonth()
-    val totalCells = ((offset + daysInMonth + 6) / 7) * 7
-    val rowCount = totalCells / 7
-    val isCurrentMonthAndToday = month == CalendarMonth.current() && selectedDateKey == todayDateKey
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.cardBg, SeriesShapes.Card)
-            .border(SeriesDimens.HairlineWidth, colors.hairline, SeriesShapes.Card)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // Month navigation row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(
-                onClick = onPrevMonth,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ChevronLeft,
-                    contentDescription = "上個月",
-                    tint = colors.inkPrimary
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = month.label(),
-                    color = colors.inkPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.sp
-                )
-                if (!isCurrentMonthAndToday) {
-                    Box(
-                        modifier = Modifier
-                            .background(colors.accentSoft, SeriesShapes.MicroTag)
-                            .clickable { onJumpToday() }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "今天",
-                            color = colors.accent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-            IconButton(
-                onClick = onNextMonth,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = "下個月",
-                    tint = colors.inkPrimary
-                )
-            }
-        }
-
-        // Weekday labels
-        Row(modifier = Modifier.fillMaxWidth()) {
-            weekdays.forEachIndexed { idx, label ->
-                Text(
-                    text = label,
-                    color = if (idx == 0 || idx == 6) colors.accent.copy(alpha = 0.7f) else colors.inkMuted,
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(SeriesDimens.HairlineWidth)
-                .background(colors.hairline)
-        )
-
-        // Calendar grid rows
-        for (row in 0 until rowCount) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                for (col in 0 until 7) {
-                    val cellIndex = row * 7 + col
-                    val day = cellIndex - offset + 1
-                    if (day !in 1..daysInMonth) {
-                        Spacer(modifier = Modifier.weight(1f).height(40.dp))
-                    } else {
-                        val dateKey = KijiDateUtils.dateKeyOf(month.year, month.month, day)
-                        val isSelected = dateKey == selectedDateKey
-                        val isToday = dateKey == todayDateKey
-                        val noteCount = notesCountByDate[dateKey] ?: 0
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .background(
-                                    color = when {
-                                        isSelected -> colors.accent
-                                        isToday -> colors.accentSoft
-                                        else -> Color.Transparent
-                                    },
-                                    shape = SeriesShapes.Badge
-                                )
-                                .then(
-                                    if (isToday && !isSelected) {
-                                        Modifier.border(
-                                            SeriesDimens.HairlineWidth,
-                                            colors.accent.copy(alpha = 0.45f),
-                                            SeriesShapes.Badge
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { onSelectDate(dateKey) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = day.toString(),
-                                    color = when {
-                                        isSelected -> Color.White
-                                        isToday -> colors.accent
-                                        else -> colors.inkPrimary
-                                    },
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                if (noteCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(4.dp)
-                                            .background(
-                                                color = if (isSelected) Color.White else colors.accent,
-                                                shape = CircleShape
-                                            )
-                                    )
-                                } else {
-                                    Spacer(modifier = Modifier.size(4.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NotesListTab(
+private fun AllNotesSearchDialog(
     notes: List<DailyNote>,
+    totalCount: Int,
     searchQuery: String,
     categoryFilter: KijiCategory?,
     onSearchChange: (String) -> Unit,
     onCategoryChange: (KijiCategory?) -> Unit,
     onOpenDetail: (DailyNote) -> Unit,
-    onGoWrite: () -> Unit
+    onDismiss: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    val colors = SeriesTheme.colors
+
+    SeriesFullScreenDetailDialog(
+        title = "全部記事 ($totalCount)",
+        tag = "搜尋",
+        onDismiss = onDismiss
+    ) {
         SeriesSearchField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = "搜尋記事標題、內文或子清單…"
+            placeholder = "搜尋標題、內文、日期或子清單…"
         )
-        Spacer(modifier = Modifier.height(8.dp))
         SeriesFilterChipRow(
             items = KijiCategory.entries,
             selectedItem = categoryFilter,
             labelOf = { it.label },
-            onSelect = onCategoryChange
+            onSelect = onCategoryChange,
+            allLabel = "全部"
         )
-        Spacer(modifier = Modifier.height(8.dp))
 
         if (notes.isEmpty()) {
-            SeriesEmptyState(
-                title = "還沒有日常記事",
-                subtitle = "記下生活靈感、採買清單或每日小結",
-                actionLabel = "寫第一篇記事",
-                onAction = onGoWrite
-            )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 40.dp),
+                contentAlignment = Alignment.Center
             ) {
-                items(notes, key = { it.id }) { note ->
+                Text(
+                    text = "找不到符合的記事",
+                    color = colors.inkMuted,
+                    fontSize = 13.sp
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                notes.forEach { note ->
                     val metaParts = buildList {
                         add(KijiDateUtils.formatShortDate(note.dateKey))
                         if (note.isPinned) add("置頂")
@@ -826,7 +814,7 @@ private fun NotesListTab(
 }
 
 @Composable
-private fun NoteEditorTab(
+private fun NoteEditorDialog(
     state: KijiUiState,
     onTitleChange: (String) -> Unit,
     onBodyChange: (String) -> Unit,
@@ -836,26 +824,27 @@ private fun NoteEditorTab(
     onNewSubTextChange: (String) -> Unit,
     onAddSubItem: () -> Unit,
     onRemoveSubItem: (String) -> Unit,
-    onCancelEdit: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val colors = SeriesTheme.colors
     var showDatePicker by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    SeriesFullScreenDetailDialog(
+        title = if (state.editingNoteId != null) "編輯記事" else "寫記事",
+        tag = state.draftCategory.label,
+        onDismiss = onDismiss,
+        trailingAction = {
+            TextButton(onClick = onSave) {
+                Text(
+                    text = "儲存",
+                    color = colors.accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     ) {
-        OutlinedTextField(
-            value = state.draftTitle,
-            onValueChange = onTitleChange,
-            label = { Text("記事標題") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
         // Date selector row
         Row(
             modifier = Modifier
@@ -878,19 +867,27 @@ private fun NoteEditorTab(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "記事日期：${KijiDateUtils.formatDisplayDate(state.draftDateKey)}",
+                    text = KijiDateUtils.formatDisplayDate(state.draftDateKey),
                     color = colors.inkPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
             Text(
-                text = "切換",
+                text = "切換日期",
                 color = colors.accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
         }
+
+        OutlinedTextField(
+            value = state.draftTitle,
+            onValueChange = onTitleChange,
+            label = { Text("標題") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -928,14 +925,18 @@ private fun NoteEditorTab(
         OutlinedTextField(
             value = state.draftBody,
             onValueChange = onBodyChange,
-            label = { Text("記事內容（選填）") },
-            minLines = 4,
-            maxLines = 10,
+            label = { Text("記事內容") },
+            minLines = 5,
+            maxLines = 12,
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Sub-checklist builder
-        SeriesSectionCard(title = "附帶檢查清單（選填）") {
+        SeriesCollapsibleCard(
+            collapsedTitle = if (state.draftSubItems.isEmpty()) "附帶檢查清單（選填）" else "附帶檢查清單 (${state.draftSubItems.size})",
+            expandedTitle = "收合檢查清單",
+            icon = Icons.Outlined.FormatListBulleted,
+            initiallyExpanded = state.draftSubItems.isNotEmpty()
+        ) {
             state.draftSubItems.forEach { sub ->
                 Row(
                     modifier = Modifier
@@ -974,7 +975,7 @@ private fun NoteEditorTab(
                 OutlinedTextField(
                     value = state.draftNewSubText,
                     onValueChange = onNewSubTextChange,
-                    placeholder = { Text("新增一筆子清單項目…", fontSize = 12.sp) },
+                    placeholder = { Text("新增子項目…", fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { onAddSubItem() }),
@@ -998,18 +999,9 @@ private fun NoteEditorTab(
         }
 
         SeriesPrimaryButton(
-            text = if (state.editingNoteId != null) "儲存變更" else "存入記事本",
+            text = if (state.editingNoteId != null) "儲存變更" else "存入記事",
             onClick = onSave
         )
-
-        if (state.editingNoteId != null) {
-            SeriesOutlinedButton(
-                text = "取消編輯",
-                onClick = onCancelEdit
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
     }
 
     if (showDatePicker) {
@@ -1094,7 +1086,7 @@ private fun NoteDetailDialog(
         )
 
         if (note.body.isNotBlank()) {
-            SeriesSectionCard(title = "一、記事內文") {
+            SeriesSectionCard(title = "記事內文") {
                 Text(
                     text = note.body,
                     color = colors.inkPrimary,
@@ -1106,7 +1098,7 @@ private fun NoteDetailDialog(
 
         if (note.hasChecklist) {
             SeriesSectionCard(
-                title = "二、檢查清單 (${note.doneChecklistCount}/${note.checklist.size})"
+                title = "檢查清單 (${note.doneChecklistCount}/${note.checklist.size})"
             ) {
                 note.checklist.forEach { sub: NoteCheckItem ->
                     Row(

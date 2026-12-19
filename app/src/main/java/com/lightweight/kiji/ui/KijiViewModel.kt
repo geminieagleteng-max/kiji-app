@@ -20,26 +20,26 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class KijiUiState(
-    val activeTab: Int = 0,
+    val activeTab: Int = 0, // 0 = 日曆 (預設首頁), 1 = 待辦
     val accent: SeriesAccent = SeriesAccent.MUJI_CRIMSON,
     val tasks: List<ChecklistTask> = emptyList(),
     val notes: List<DailyNote> = emptyList(),
 
-    // Tab 0: Checklist state
-    val quickTaskText: String = "",
-    val quickTaskCategory: KijiCategory = KijiCategory.TODAY,
-    val taskCategoryFilter: KijiCategory? = null,
-    val hideCompletedTasks: Boolean = false,
-
-    // Tab 1: Calendar state
+    // Tab 0: Calendar state
     val calendarMonth: CalendarMonth = CalendarMonth.current(),
     val selectedDateKey: String = KijiDateUtils.todayDateKey(),
 
-    // Tab 2: Notes state
+    // Tab 1: Checklist state
+    val quickTaskText: String = "",
+    val taskCategoryFilter: KijiCategory? = null,
+    val hideCompletedTasks: Boolean = false,
+
+    // All-notes search dialog state
     val noteSearchQuery: String = "",
     val noteCategoryFilter: KijiCategory? = null,
 
-    // Tab 3: New/Edit Note draft
+    // Full-screen Note Editor dialog state
+    val isEditorOpen: Boolean = false,
     val editingNoteId: String? = null,
     val draftTitle: String = "",
     val draftBody: String = "",
@@ -48,7 +48,6 @@ data class KijiUiState(
     val draftPinned: Boolean = false,
     val draftSubItems: List<NoteCheckItem> = emptyList(),
     val draftNewSubText: String = "",
-    val returnTabAfterEditor: Int = 2,
 
     val statusMessage: String? = null
 ) {
@@ -128,10 +127,6 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(quickTaskText = value) }
     }
 
-    fun updateQuickTaskCategory(category: KijiCategory) {
-        _uiState.update { it.copy(quickTaskCategory = category) }
-    }
-
     fun setTaskCategoryFilter(category: KijiCategory?) {
         _uiState.update { it.copy(taskCategoryFilter = category) }
     }
@@ -143,9 +138,10 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
     fun addQuickTask() {
         val text = _uiState.value.quickTaskText.trim()
         if (text.isEmpty()) return
+        val category = _uiState.value.taskCategoryFilter ?: KijiCategory.TODAY
         val newTask = ChecklistTask(
             text = text,
-            category = _uiState.value.quickTaskCategory
+            category = category
         )
         _uiState.update {
             it.copy(
@@ -216,10 +212,10 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startNewNoteForDate(dateKey: String, returnTab: Int = 1) {
+    fun startNewNoteForDate(dateKey: String = _uiState.value.selectedDateKey) {
         _uiState.update {
             it.copy(
-                activeTab = 3,
+                isEditorOpen = true,
                 editingNoteId = null,
                 draftTitle = "",
                 draftBody = "",
@@ -228,8 +224,7 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
                 draftPinned = false,
                 draftSubItems = emptyList(),
                 draftNewSubText = "",
-                returnTabAfterEditor = returnTab,
-                statusMessage = "正在撰寫 ${KijiDateUtils.formatDisplayDate(dateKey)} 的記事"
+                statusMessage = null
             )
         }
     }
@@ -282,10 +277,10 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
         persistAsync()
     }
 
-    fun startEditingNote(note: DailyNote, returnTab: Int = _uiState.value.activeTab) {
+    fun startEditingNote(note: DailyNote) {
         _uiState.update {
             it.copy(
-                activeTab = 3,
+                isEditorOpen = true,
                 editingNoteId = note.id,
                 draftTitle = note.title,
                 draftBody = note.body,
@@ -294,24 +289,23 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
                 draftPinned = note.isPinned,
                 draftSubItems = note.checklist,
                 draftNewSubText = "",
-                returnTabAfterEditor = if (returnTab in 1..2) returnTab else 2,
-                statusMessage = "正在編輯記事"
+                statusMessage = null
             )
         }
     }
 
-    fun clearDraft() {
+    fun closeEditor() {
         _uiState.update {
             it.copy(
+                isEditorOpen = false,
                 editingNoteId = null,
                 draftTitle = "",
                 draftBody = "",
                 draftCategory = KijiCategory.LIFE,
-                draftDateKey = KijiDateUtils.todayDateKey(),
+                draftDateKey = it.selectedDateKey,
                 draftPinned = false,
                 draftSubItems = emptyList(),
                 draftNewSubText = "",
-                returnTabAfterEditor = 2,
                 statusMessage = null
             )
         }
@@ -411,23 +405,21 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
             ) + state.notes
         }
 
-        val targetTab = state.returnTabAfterEditor
         _uiState.update {
             it.copy(
                 notes = updatedNotes,
-                activeTab = targetTab,
+                isEditorOpen = false,
                 selectedDateKey = state.draftDateKey,
                 calendarMonth = CalendarMonth.fromDateKey(state.draftDateKey),
                 editingNoteId = null,
                 draftTitle = "",
                 draftBody = "",
                 draftCategory = KijiCategory.LIFE,
-                draftDateKey = KijiDateUtils.todayDateKey(),
+                draftDateKey = state.draftDateKey,
                 draftPinned = false,
                 draftSubItems = emptyList(),
                 draftNewSubText = "",
-                returnTabAfterEditor = 2,
-                statusMessage = if (editId != null) "已更新記事：$resolvedTitle" else "已存入記事本：$resolvedTitle"
+                statusMessage = if (editId != null) "已更新記事：$resolvedTitle" else "已存入記事：$resolvedTitle"
             )
         }
         persistAsync()
