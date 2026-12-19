@@ -4,6 +4,7 @@ import android.content.Context
 import com.lightweight.kiji.model.ChecklistTask
 import com.lightweight.kiji.model.DailyNote
 import com.lightweight.kiji.model.KijiCategory
+import com.lightweight.kiji.model.KijiDateUtils
 import com.lightweight.kiji.model.NoteCheckItem
 import com.lightweight.kiji.ui.theme.BrandConfig
 import com.lightweight.kiji.ui.theme.SeriesAccent
@@ -73,16 +74,24 @@ class KijiRepository(context: Context) {
                             )
                         }
                     }
+                    val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                    val rawDateKey = obj.optString("dateKey", "")
+                    val resolvedDateKey = if (rawDateKey.isNotBlank()) {
+                        rawDateKey
+                    } else {
+                        KijiDateUtils.formatDateKeyFromMillis(createdAt)
+                    }
                     add(
                         DailyNote(
                             id = obj.optString("id"),
                             title = obj.optString("title"),
                             body = obj.optString("body"),
                             category = KijiCategory.fromNameOrDefault(obj.optString("category")),
+                            dateKey = resolvedDateKey,
                             checklist = subItems,
                             isPinned = obj.optBoolean("isPinned", false),
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                            createdAt = createdAt,
+                            updatedAt = obj.optLong("updatedAt", createdAt)
                         )
                     )
                 }
@@ -123,6 +132,7 @@ class KijiRepository(context: Context) {
                     put("title", note.title)
                     put("body", note.body)
                     put("category", note.category.name)
+                    put("dateKey", note.dateKey)
                     put("checklist", subArr)
                     put("isPinned", note.isPinned)
                     put("createdAt", note.createdAt)

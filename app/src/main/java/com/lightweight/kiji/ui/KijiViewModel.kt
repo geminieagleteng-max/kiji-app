@@ -5,9 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lightweight.kiji.data.KijiRepository
 import com.lightweight.kiji.data.KijiSnapshot
+import com.lightweight.kiji.model.CalendarMonth
 import com.lightweight.kiji.model.ChecklistTask
 import com.lightweight.kiji.model.DailyNote
 import com.lightweight.kiji.model.KijiCategory
+import com.lightweight.kiji.model.KijiDateUtils
 import com.lightweight.kiji.model.NoteCheckItem
 import com.lightweight.kiji.ui.theme.SeriesAccent
 import kotlinx.coroutines.Dispatchers
@@ -29,23 +31,37 @@ data class KijiUiState(
     val taskCategoryFilter: KijiCategory? = null,
     val hideCompletedTasks: Boolean = false,
 
-    // Tab 1: Notes state
+    // Tab 1: Calendar state
+    val calendarMonth: CalendarMonth = CalendarMonth.current(),
+    val selectedDateKey: String = KijiDateUtils.todayDateKey(),
+
+    // Tab 2: Notes state
     val noteSearchQuery: String = "",
     val noteCategoryFilter: KijiCategory? = null,
 
-    // Tab 2: New/Edit Note draft
+    // Tab 3: New/Edit Note draft
     val editingNoteId: String? = null,
     val draftTitle: String = "",
     val draftBody: String = "",
     val draftCategory: KijiCategory = KijiCategory.LIFE,
+    val draftDateKey: String = KijiDateUtils.todayDateKey(),
     val draftPinned: Boolean = false,
     val draftSubItems: List<NoteCheckItem> = emptyList(),
     val draftNewSubText: String = "",
+    val returnTabAfterEditor: Int = 2,
 
     val statusMessage: String? = null
 ) {
     val pendingTaskCount: Int get() = tasks.count { !it.isDone }
     val completedTaskCount: Int get() = tasks.count { it.isDone }
+
+    val notesCountByDate: Map<String, Int>
+        get() = notes.groupingBy { it.dateKey }.eachCount()
+
+    val notesForSelectedDate: List<DailyNote>
+        get() = notes
+            .filter { it.dateKey == selectedDateKey }
+            .sortedWith(compareByDescending<DailyNote> { it.isPinned }.thenByDescending { it.updatedAt })
 
     val filteredTasks: List<ChecklistTask>
         get() = tasks
@@ -64,6 +80,7 @@ data class KijiUiState(
                 val matchQuery = q.isEmpty() ||
                     note.title.contains(q, ignoreCase = true) ||
                     note.body.contains(q, ignoreCase = true) ||
+                    note.dateKey.contains(q, ignoreCase = true) ||
                     note.checklist.any { it.text.contains(q, ignoreCase = true) }
                 matchCat && matchQuery
             }
@@ -168,6 +185,55 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
         persistAsync()
     }
 
+    // --- Calendar Actions ---
+
+    fun selectCalendarDate(dateKey: String) {
+        _uiState.update {
+            it.copy(
+                selectedDateKey = dateKey,
+                calendarMonth = CalendarMonth.fromDateKey(dateKey),
+                statusMessage = null
+            )
+        }
+    }
+
+    fun prevCalendarMonth() {
+        _uiState.update { it.copy(calendarMonth = it.calendarMonth.prevMonth()) }
+    }
+
+    fun nextCalendarMonth() {
+        _uiState.update { it.copy(calendarMonth = it.calendarMonth.nextMonth()) }
+    }
+
+    fun jumpToToday() {
+        val today = KijiDateUtils.todayDateKey()
+        _uiState.update {
+            it.copy(
+                calendarMonth = CalendarMonth.current(),
+                selectedDateKey = today,
+                statusMessage = null
+            )
+        }
+    }
+
+    fun startNewNoteForDate(dateKey: String, returnTab: Int = 1) {
+        _uiState.update {
+            it.copy(
+                activeTab = 3,
+                editingNoteId = null,
+                draftTitle = "",
+                draftBody = "",
+                draftCategory = KijiCategory.LIFE,
+                draftDateKey = dateKey,
+                draftPinned = false,
+                draftSubItems = emptyList(),
+                draftNewSubText = "",
+                returnTabAfterEditor = returnTab,
+                statusMessage = "正在撰寫 ${KijiDateUtils.formatDisplayDate(dateKey)} 的記事"
+            )
+        }
+    }
+
     // --- Notes Actions ---
 
     fun setNoteSearchQuery(query: String) {
@@ -216,17 +282,19 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
         persistAsync()
     }
 
-    fun startEditingNote(note: DailyNote) {
+    fun startEditingNote(note: DailyNote, returnTab: Int = _uiState.value.activeTab) {
         _uiState.update {
             it.copy(
-                activeTab = 2,
+                activeTab = 3,
                 editingNoteId = note.id,
                 draftTitle = note.title,
                 draftBody = note.body,
                 draftCategory = note.category,
+                draftDateKey = note.dateKey,
                 draftPinned = note.isPinned,
                 draftSubItems = note.checklist,
                 draftNewSubText = "",
+                returnTabAfterEditor = if (returnTab in 1..2) returnTab else 2,
                 statusMessage = "正在編輯記事"
             )
         }
@@ -239,12 +307,18 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
                 draftTitle = "",
                 draftBody = "",
                 draftCategory = KijiCategory.LIFE,
+                draftDateKey = KijiDateUtils.todayDateKey(),
                 draftPinned = false,
                 draftSubItems = emptyList(),
                 draftNewSubText = "",
+                returnTabAfterEditor = 2,
                 statusMessage = null
             )
         }
+    }
+
+    fun updateDraftDateKey(dateKey: String) {
+        _uiState.update { it.copy(draftDateKey = dateKey) }
     }
 
     fun updateDraftTitle(value: String) {
@@ -313,6 +387,7 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
                         title = resolvedTitle,
                         body = body,
                         category = state.draftCategory,
+                        dateKey = state.draftDateKey,
                         checklist = finalSubItems,
                         isPinned = state.draftPinned,
                         updatedAt = now
@@ -327,6 +402,7 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
                     title = resolvedTitle,
                     body = body,
                     category = state.draftCategory,
+                    dateKey = state.draftDateKey,
                     checklist = finalSubItems,
                     isPinned = state.draftPinned,
                     createdAt = now,
@@ -335,17 +411,22 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
             ) + state.notes
         }
 
+        val targetTab = state.returnTabAfterEditor
         _uiState.update {
             it.copy(
                 notes = updatedNotes,
-                activeTab = 1,
+                activeTab = targetTab,
+                selectedDateKey = state.draftDateKey,
+                calendarMonth = CalendarMonth.fromDateKey(state.draftDateKey),
                 editingNoteId = null,
                 draftTitle = "",
                 draftBody = "",
                 draftCategory = KijiCategory.LIFE,
+                draftDateKey = KijiDateUtils.todayDateKey(),
                 draftPinned = false,
                 draftSubItems = emptyList(),
                 draftNewSubText = "",
+                returnTabAfterEditor = 2,
                 statusMessage = if (editId != null) "已更新記事：$resolvedTitle" else "已存入記事本：$resolvedTitle"
             )
         }
