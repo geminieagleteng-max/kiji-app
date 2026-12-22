@@ -163,3 +163,31 @@ data class DailyNote(
         return fmt.format(Date(updatedAt))
     }
 }
+
+enum class IdeaCategory(val label: String) {
+    SPARK("靈光"),
+    LIFE("生活"),
+    OBSERVATION("觀察"),
+    READING("閱讀"),
+    CREATION("創作");
+
+    companion object {
+        fun fromNameOrDefault(name: String): IdeaCategory =
+            entries.firstOrNull { it.name == name } ?: SPARK
+    }
+}
+
+/**
+ * 靈感集項目（附帶分類與記錄時間）
+ */
+data class InspirationItem(
+    val id: String = UUID.randomUUID().toString(),
+    val content: String,
+    val category: IdeaCategory = IdeaCategory.SPARK,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun formattedDateTime(): String {
+        val fmt = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
+        return fmt.format(Date(createdAt))
+    }
+}

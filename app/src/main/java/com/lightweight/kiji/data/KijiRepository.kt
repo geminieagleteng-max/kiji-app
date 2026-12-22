@@ -3,6 +3,8 @@ package com.lightweight.kiji.data
 import android.content.Context
 import com.lightweight.kiji.model.ChecklistTask
 import com.lightweight.kiji.model.DailyNote
+import com.lightweight.kiji.model.IdeaCategory
+import com.lightweight.kiji.model.InspirationItem
 import com.lightweight.kiji.model.KijiCategory
 import com.lightweight.kiji.model.KijiDateUtils
 import com.lightweight.kiji.model.NoteCheckItem
@@ -14,7 +16,8 @@ import java.io.File
 
 data class KijiSnapshot(
     val tasks: List<ChecklistTask>,
-    val notes: List<DailyNote>
+    val notes: List<DailyNote>,
+    val ideas: List<InspirationItem> = emptyList()
 )
 
 /**
@@ -42,6 +45,7 @@ class KijiRepository(context: Context) {
             val root = JSONObject(dataFile.readText(Charsets.UTF_8))
             val tasksArr = root.optJSONArray("tasks") ?: JSONArray()
             val notesArr = root.optJSONArray("notes") ?: JSONArray()
+            val ideasArr = root.optJSONArray("ideas") ?: JSONArray()
 
             val tasks = buildList {
                 for (i in 0 until tasksArr.length()) {
@@ -96,7 +100,20 @@ class KijiRepository(context: Context) {
                     )
                 }
             }
-            KijiSnapshot(tasks = tasks, notes = notes)
+            val ideas = buildList {
+                for (i in 0 until ideasArr.length()) {
+                    val obj = ideasArr.getJSONObject(i)
+                    add(
+                        InspirationItem(
+                            id = obj.optString("id"),
+                            content = obj.optString("content"),
+                            category = IdeaCategory.fromNameOrDefault(obj.optString("category")),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+            KijiSnapshot(tasks = tasks, notes = notes, ideas = ideas)
         }.getOrElse { defaultWelcomeSnapshot() }
     }
 
@@ -141,10 +158,23 @@ class KijiRepository(context: Context) {
             )
         }
 
+        val ideasArr = JSONArray()
+        snapshot.ideas.forEach { idea ->
+            ideasArr.put(
+                JSONObject().apply {
+                    put("id", idea.id)
+                    put("content", idea.content)
+                    put("category", idea.category.name)
+                    put("createdAt", idea.createdAt)
+                }
+            )
+        }
+
         val root = JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put("tasks", tasksArr)
             put("notes", notesArr)
+            put("ideas", ideasArr)
         }
         dataFile.writeText(root.toString(2), Charsets.UTF_8)
     }

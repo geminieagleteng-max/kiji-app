@@ -8,6 +8,8 @@ import com.lightweight.kiji.data.KijiSnapshot
 import com.lightweight.kiji.model.CalendarMonth
 import com.lightweight.kiji.model.ChecklistTask
 import com.lightweight.kiji.model.DailyNote
+import com.lightweight.kiji.model.IdeaCategory
+import com.lightweight.kiji.model.InspirationItem
 import com.lightweight.kiji.model.KijiCategory
 import com.lightweight.kiji.model.KijiDateUtils
 import com.lightweight.kiji.model.NoteCheckItem
@@ -20,10 +22,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class KijiUiState(
-    val activeTab: Int = 0, // 0 = 日曆 (預設首頁), 1 = 待辦
+    val activeTab: Int = 0, // 0 = 日曆 (預設首頁), 1 = 待辦, 2 = 靈感集
     val accent: SeriesAccent = SeriesAccent.MUJI_CRIMSON,
     val tasks: List<ChecklistTask> = emptyList(),
     val notes: List<DailyNote> = emptyList(),
+    val ideas: List<InspirationItem> = emptyList(),
 
     // Tab 0: Calendar state
     val calendarMonth: CalendarMonth = CalendarMonth.current(),
@@ -33,6 +36,13 @@ data class KijiUiState(
     val quickTaskText: String = "",
     val taskCategoryFilter: KijiCategory? = null,
     val hideCompletedTasks: Boolean = false,
+
+    // Tab 2: Ideas state
+    val ideaCategoryFilter: IdeaCategory? = null,
+    val isIdeaDialogOpen: Boolean = false,
+    val editingIdeaId: String? = null,
+    val draftIdeaContent: String = "",
+    val draftIdeaCategory: IdeaCategory = IdeaCategory.SPARK,
 
     // All-notes search dialog state
     val noteSearchQuery: String = "",
@@ -61,6 +71,11 @@ data class KijiUiState(
         get() = notes
             .filter { it.dateKey == selectedDateKey }
             .sortedWith(compareByDescending<DailyNote> { it.isPinned }.thenByDescending { it.updatedAt })
+
+    val filteredIdeas: List<InspirationItem>
+        get() = ideas
+            .filter { idea -> ideaCategoryFilter == null || idea.category == ideaCategoryFilter }
+            .sortedByDescending { it.createdAt }
 
     val filteredTasks: List<ChecklistTask>
         get() = tasks
@@ -97,7 +112,11 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val snapshot = repository.loadSnapshot()
             _uiState.update {
-                it.copy(tasks = snapshot.tasks, notes = snapshot.notes)
+                it.copy(
+                    tasks = snapshot.tasks,
+                    notes = snapshot.notes,
+                    ideas = snapshot.ideas
+                )
             }
         }
     }
@@ -105,7 +124,8 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
     private fun persistAsync() {
         val snapshot = KijiSnapshot(
             tasks = _uiState.value.tasks,
-            notes = _uiState.value.notes
+            notes = _uiState.value.notes,
+            ideas = _uiState.value.ideas
         )
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveSnapshot(snapshot)
@@ -420,6 +440,103 @@ class KijiViewModel(application: Application) : AndroidViewModel(application) {
                 draftSubItems = emptyList(),
                 draftNewSubText = "",
                 statusMessage = if (editId != null) "已更新記事：$resolvedTitle" else "已存入記事：$resolvedTitle"
+            )
+        }
+        persistAsync()
+    }
+
+    // --- Inspiration Collection (靈感集) Actions ---
+
+    fun setIdeaCategoryFilter(category: IdeaCategory?) {
+        _uiState.update { it.copy(ideaCategoryFilter = category) }
+    }
+
+    fun openNewIdeaDialog() {
+        _uiState.update {
+            it.copy(
+                isIdeaDialogOpen = true,
+                editingIdeaId = null,
+                draftIdeaContent = "",
+                draftIdeaCategory = it.ideaCategoryFilter ?: IdeaCategory.SPARK,
+                statusMessage = null
+            )
+        }
+    }
+
+    fun openEditIdeaDialog(idea: InspirationItem) {
+        _uiState.update {
+            it.copy(
+                isIdeaDialogOpen = true,
+                editingIdeaId = idea.id,
+                draftIdeaContent = idea.content,
+                draftIdeaCategory = idea.category,
+                statusMessage = null
+            )
+        }
+    }
+
+    fun closeIdeaDialog() {
+        _uiState.update {
+            it.copy(
+                isIdeaDialogOpen = false,
+                editingIdeaId = null,
+                draftIdeaContent = ""
+            )
+        }
+    }
+
+    fun updateDraftIdeaContent(value: String) {
+        _uiState.update { it.copy(draftIdeaContent = value) }
+    }
+
+    fun updateDraftIdeaCategory(category: IdeaCategory) {
+        _uiState.update { it.copy(draftIdeaCategory = category) }
+    }
+
+    fun saveDraftIdea() {
+        val state = _uiState.value
+        val content = state.draftIdeaContent.trim()
+        if (content.isEmpty()) return
+
+        val editId = state.editingIdeaId
+        val updatedIdeas = if (editId != null) {
+            state.ideas.map { existing ->
+                if (existing.id == editId) {
+                    existing.copy(
+                        content = content,
+                        category = state.draftIdeaCategory
+                    )
+                } else {
+                    existing
+                }
+            }
+        } else {
+            listOf(
+                InspirationItem(
+                    content = content,
+                    category = state.draftIdeaCategory,
+                    createdAt = System.currentTimeMillis()
+                )
+            ) + state.ideas
+        }
+
+        _uiState.update {
+            it.copy(
+                ideas = updatedIdeas,
+                isIdeaDialogOpen = false,
+                editingIdeaId = null,
+                draftIdeaContent = "",
+                statusMessage = if (editId != null) "已更新靈感" else "已記錄靈感"
+            )
+        }
+        persistAsync()
+    }
+
+    fun deleteIdea(ideaId: String) {
+        _uiState.update { state ->
+            state.copy(
+                ideas = state.ideas.filterNot { it.id == ideaId },
+                statusMessage = "已刪除靈感"
             )
         }
         persistAsync()

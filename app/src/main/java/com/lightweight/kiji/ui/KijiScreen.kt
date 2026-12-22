@@ -33,9 +33,12 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -63,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import com.lightweight.kiji.model.CalendarMonth
 import com.lightweight.kiji.model.ChecklistTask
 import com.lightweight.kiji.model.DailyNote
+import com.lightweight.kiji.model.IdeaCategory
+import com.lightweight.kiji.model.InspirationItem
 import com.lightweight.kiji.model.KijiCategory
 import com.lightweight.kiji.model.KijiDateUtils
 import com.lightweight.kiji.model.NoteCheckItem
@@ -100,8 +105,8 @@ fun KijiScreen(viewModel: KijiViewModel) {
     Scaffold(
         containerColor = colors.paperBg,
         floatingActionButton = {
-            if (state.activeTab == 0) {
-                Box(
+            when (state.activeTab) {
+                0 -> Box(
                     modifier = Modifier
                         .navigationBarsPadding()
                         .size(52.dp)
@@ -114,6 +119,23 @@ fun KijiScreen(viewModel: KijiViewModel) {
                         contentDescription = "新增記事",
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)
+                    )
+                }
+                2 -> Box(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .size(56.dp)
+                        .shadow(elevation = 4.dp, shape = CircleShape)
+                        .clip(CircleShape)
+                        .background(colors.accent, CircleShape)
+                        .clickable { viewModel.openNewIdeaDialog() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = "記錄靈感",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
@@ -159,7 +181,8 @@ fun KijiScreen(viewModel: KijiViewModel) {
             SeriesTabSwitcher(
                 tabs = listOf(
                     "日曆",
-                    if (state.pendingTaskCount > 0) "待辦 (${state.pendingTaskCount})" else "待辦"
+                    if (state.pendingTaskCount > 0) "待辦 (${state.pendingTaskCount})" else "待辦",
+                    "靈感集"
                 ),
                 selectedIndex = state.activeTab,
                 onSelect = viewModel::selectTab
@@ -181,7 +204,7 @@ fun KijiScreen(viewModel: KijiViewModel) {
                     onSelectDate = viewModel::selectCalendarDate,
                     onOpenDetail = { detailNoteId = it.id }
                 )
-                else -> ChecklistTab(
+                1 -> ChecklistTab(
                     state = state,
                     onQuickTextChange = viewModel::updateQuickTaskText,
                     onAddQuickTask = viewModel::addQuickTask,
@@ -190,6 +213,14 @@ fun KijiScreen(viewModel: KijiViewModel) {
                     onToggleDone = viewModel::toggleTaskDone,
                     onDeleteTask = viewModel::deleteTask,
                     onClearCompleted = viewModel::clearCompletedTasks
+                )
+                else -> IdeasTab(
+                    ideas = state.filteredIdeas,
+                    totalCount = state.ideas.size,
+                    categoryFilter = state.ideaCategoryFilter,
+                    onCategoryFilterChange = viewModel::setIdeaCategoryFilter,
+                    onEditIdea = viewModel::openEditIdeaDialog,
+                    onDeleteIdea = viewModel::deleteIdea
                 )
             }
         }
@@ -241,6 +272,21 @@ fun KijiScreen(viewModel: KijiViewModel) {
                 detailNoteId = null
             },
             onDismiss = { detailNoteId = null }
+        )
+    }
+
+    if (state.isIdeaDialogOpen) {
+        val editingIdea = state.editingIdeaId?.let { id -> state.ideas.firstOrNull { it.id == id } }
+        IdeaCaptureDialog(
+            isEditing = state.editingIdeaId != null,
+            content = state.draftIdeaContent,
+            category = state.draftIdeaCategory,
+            timestampText = editingIdea?.formattedDateTime()
+                ?: InspirationItem(content = "").formattedDateTime(),
+            onContentChange = viewModel::updateDraftIdeaContent,
+            onCategoryChange = viewModel::updateDraftIdeaCategory,
+            onSave = viewModel::saveDraftIdea,
+            onDismiss = viewModel::closeIdeaDialog
         )
     }
 
@@ -741,6 +787,144 @@ private fun MujiCheckBox(checked: Boolean) {
                 modifier = Modifier.size(14.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun IdeasTab(
+    ideas: List<InspirationItem>,
+    totalCount: Int,
+    categoryFilter: IdeaCategory?,
+    onCategoryFilterChange: (IdeaCategory?) -> Unit,
+    onEditIdea: (InspirationItem) -> Unit,
+    onDeleteIdea: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        SeriesFilterChipRow(
+            items = IdeaCategory.entries,
+            selectedItem = categoryFilter,
+            labelOf = { it.label },
+            onSelect = onCategoryFilterChange,
+            allLabel = "全部"
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (ideas.isEmpty()) {
+            SeriesEmptyState(
+                title = if (totalCount == 0) "還沒有靈感記錄" else "這個分類還沒有靈感",
+                subtitle = "點右下角圓形 ＋ 記下生活中的想法",
+                icon = Icons.Outlined.Lightbulb
+            )
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 88.dp)
+            ) {
+                items(ideas, key = { it.id }) { idea ->
+                    InspirationCard(
+                        idea = idea,
+                        onClick = { onEditIdea(idea) },
+                        onDelete = { onDeleteIdea(idea.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspirationCard(
+    idea: InspirationItem,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = SeriesTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.cardBg, SeriesShapes.Card)
+            .border(SeriesDimens.HairlineWidth, colors.hairline, SeriesShapes.Card)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SeriesTag(text = idea.category.label)
+                Text(
+                    text = idea.formattedDateTime(),
+                    color = colors.inkMuted,
+                    fontSize = 11.sp
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(26.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "刪除靈感",
+                    tint = colors.inkMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+        Text(
+            text = idea.content,
+            color = colors.inkPrimary,
+            fontSize = 14.sp,
+            lineHeight = 22.sp
+        )
+    }
+}
+
+@Composable
+private fun IdeaCaptureDialog(
+    isEditing: Boolean,
+    content: String,
+    category: IdeaCategory,
+    timestampText: String,
+    onContentChange: (String) -> Unit,
+    onCategoryChange: (IdeaCategory) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SeriesTheme.colors
+    SeriesAlertDialog(
+        title = if (isEditing) "編輯靈感" else "記錄靈感",
+        icon = Icons.Outlined.Lightbulb,
+        confirmText = if (isEditing) "儲存" else "記下來",
+        dismissText = "取消",
+        onConfirm = onSave,
+        onDismiss = onDismiss
+    ) {
+        Text(
+            text = "時間：$timestampText",
+            color = colors.inkMuted,
+            fontSize = 11.sp
+        )
+        SeriesFilterChipRow(
+            items = IdeaCategory.entries,
+            selectedItem = category,
+            labelOf = { it.label },
+            onSelect = { selected -> if (selected != null) onCategoryChange(selected) },
+            allLabel = null
+        )
+        OutlinedTextField(
+            value = content,
+            onValueChange = onContentChange,
+            placeholder = { Text("寫下此刻的想法或靈感…", fontSize = 13.sp) },
+            minLines = 4,
+            maxLines = 8,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
